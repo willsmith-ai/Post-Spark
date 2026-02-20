@@ -158,7 +158,13 @@
         setGenerateError('');
 
         try {
+          // Emphasizing the visual analysis capabilities in the prompt
           const systemPrompt = `You are a world-class social media manager and copywriter. Generate tailored social media posts based on the provided inputs.
+          
+          CRITICAL INSTRUCTIONS:
+          1. If an image is attached, deeply analyze it. Pay close attention to subjects, setting, mood, text, products, and overall visual context.
+          2. Combine your visual analysis with any extra text context provided by the user below.
+          3. Use this combined understanding to craft highly engaging, contextual captions.
           
           User Inputs:
           - Niche: ${niche}
@@ -167,7 +173,7 @@
           - Goal: ${goal}
           ${location ? `- Location: ${location}` : ''}
           ${ctaLink ? `- CTA Link: ${ctaLink}` : ''}
-          ${whatsInPhoto ? `- Additional Context: ${whatsInPhoto}` : ''}
+          ${whatsInPhoto ? `- Additional Text Context: ${whatsInPhoto}` : ''}
           
           Brand Guidelines:
           - Brand Name: ${brandKit.name || 'Not specified'}
@@ -184,7 +190,7 @@
                 "captions": ["Short variant", "Medium variant", "Long variant"],
                 "hashtags": { "reach": ["#tag1"], "niche": ["#tag2"], "local": ["#tag3"] },
                 "first_comment": "Hashtags to paste",
-                "alt_text": "Alt text",
+                "alt_text": "Detailed description of the image for accessibility purposes",
                 "ctas": ["CTA 1", "CTA 2", "CTA 3", "CTA 4", "CTA 5"],
                 "replies": ["Reply 1", "Reply 2", "Reply 3"],
                 "scripts": { "reel": "Script here...", "carousel": "Slide 1..." }
@@ -442,11 +448,25 @@
               return (
                 <div className="max-w-6xl mx-auto px-4 py-8">
                   <div className="flex justify-between items-center mb-6">
-                    <h1 className="text-3xl font-bold text-slate-900">Your Post Pack</h1>
+                    <div>
+                      <h1 className="text-3xl font-bold text-slate-900 mb-1">Your Post Pack</h1>
+                      <p className="text-slate-500 text-sm">Review, copy, and export your tailored content.</p>
+                    </div>
                     <button onClick={() => downloadTxt('PostSpark.txt', JSON.stringify(currentResult, null, 2))} className="px-4 py-2 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 flex items-center text-sm font-medium">
                       <Icons.Download className="w-4 h-4 mr-2" /> Export .txt
                     </button>
                   </div>
+
+                  {/* IMAGE REFERENCE CARD */}
+                  {imageBase64 && (
+                    <div className="mb-6 bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex items-center space-x-4">
+                      <img src={imageBase64} alt="Reference" className="h-16 w-16 md:h-20 md:w-20 object-cover rounded-lg border border-slate-100" />
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900">Reference Image</h3>
+                        <p className="text-xs text-slate-500">The AI successfully analyzed this image's visual context to generate your post pack.</p>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="flex space-x-2 border-b border-slate-200 mb-6 overflow-x-auto">
                     {platformKeys.map(p => (
@@ -506,7 +526,7 @@
               );
             })()}
 
-            {/* BRAND KIT PAGE */}
+            {/* BRAND Kit PAGE */}
             {activeTab === 'brand_kit' && (
               <div className="max-w-3xl mx-auto px-4 py-8">
                 <h1 className="text-3xl font-bold text-slate-900 mb-6">Brand Kit</h1>
@@ -535,6 +555,7 @@
                     {history.map((item) => (
                       <div key={item.id} className="bg-white rounded-xl border cursor-pointer hover:shadow-md transition" onClick={() => { 
                         setCurrentResult(item.result); 
+                        setImageBase64(item.thumbnail || ''); // Restore the image when opening history
                         const safePlatforms = item.result?.platforms || item.result || {};
                         const platformKeys = Object.keys(safePlatforms).filter(k => typeof safePlatforms[k] === 'object' && !Array.isArray(safePlatforms[k]));
                         setActivePlatformTab(platformKeys[0] || item.platforms[0]); 
