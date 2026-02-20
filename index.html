@@ -215,8 +215,25 @@
           if (!response.ok) throw new Error("API Request failed. Check your API key.");
           
           const data = await response.json();
-          const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
-          const generatedJson = JSON.parse(rawText);
+          let rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+          
+          // Clean up potential markdown formatting carefully without breaking Babel compilation
+          rawText = rawText.replace(new RegExp('\\`\\`\\`json', 'gi'), '');
+          rawText = rawText.replace(new RegExp('\\`\\`\\`', 'g'), '');
+          rawText = rawText.trim();
+          
+          let generatedJson;
+          try {
+            generatedJson = JSON.parse(rawText);
+          } catch (e) {
+            console.error("JSON Parsing Error. Raw Text Received:", rawText);
+            throw new Error("The AI returned invalid format. Please try again.");
+          }
+          
+          // Normalize if the LLM forgot the "platforms" top-level wrapper
+          if (!generatedJson.platforms) {
+            generatedJson = { platforms: generatedJson };
+          }
 
           setCurrentResult(generatedJson);
           setActivePlatformTab(platforms[0]);
@@ -232,7 +249,7 @@
           setActiveTab('results');
         } catch (err) {
           console.error(err);
-          setGenerateError("Failed to generate content. Please check your API key and try again.");
+          setGenerateError(err.message || "Failed to generate content. Please try again.");
         } finally {
           setIsGenerating(false);
         }
@@ -374,16 +391,22 @@
                       <div className="grid grid-cols-2 gap-4">
                         <div>
                           <label className="block text-sm font-medium text-slate-700 mb-1">Niche</label>
-                          <select value={niche} onChange={e => setNiche(e.target.value)} className="w-full px-4 py-2 border border-slate-300 rounded-lg bg-white"><option>General</option><option>Cafe</option><option>Real Estate</option><option>Tech</option></select>
+                          <select value={niche} onChange={e => setNiche(e.target.value)} className="w-full px-4 py-2 border border-slate-300 rounded-lg bg-white">
+                            {NICHES.map(n => <option key={n}>{n}</option>)}
+                          </select>
                         </div>
                         <div>
                           <label className="block text-sm font-medium text-slate-700 mb-1">Tone</label>
-                          <select value={tone} onChange={e => setTone(e.target.value)} className="w-full px-4 py-2 border border-slate-300 rounded-lg bg-white"><option>Friendly</option><option>Professional</option><option>Playful</option></select>
+                          <select value={tone} onChange={e => setTone(e.target.value)} className="w-full px-4 py-2 border border-slate-300 rounded-lg bg-white">
+                            {TONES.map(t => <option key={t}>{t}</option>)}
+                          </select>
                         </div>
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-slate-700 mb-1">Goal</label>
-                        <select value={goal} onChange={e => setGoal(e.target.value)} className="w-full px-4 py-2 border border-slate-300 rounded-lg bg-white"><option>Engagement</option><option>Promo/Sale</option><option>Educational</option></select>
+                        <select value={goal} onChange={e => setGoal(e.target.value)} className="w-full px-4 py-2 border border-slate-300 rounded-lg bg-white">
+                          {GOALS.map(g => <option key={g}>{g}</option>)}
+                        </select>
                       </div>
                     </div>
                   </div>
@@ -398,47 +421,68 @@
             )}
 
             {/* RESULTS PAGE */}
-            {activeTab === 'results' && currentResult && (
-              <div className="max-w-6xl mx-auto px-4 py-8">
-                <div className="flex justify-between items-center mb-6">
-                  <h1 className="text-3xl font-bold text-slate-900">Your Post Pack</h1>
-                  <button onClick={() => downloadTxt('PostSpark.txt', JSON.stringify(currentResult, null, 2))} className="px-4 py-2 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 flex items-center text-sm font-medium">
-                    <Icons.Download className="w-4 h-4 mr-2" /> Export .txt
-                  </button>
-                </div>
+            {activeTab === 'results' && currentResult && (() => {
+              const safePlatforms = currentResult.platforms || currentResult || {};
+              // Ensure we only try to render actual objects as platform tabs
+              const platformKeys = Object.keys(safePlatforms).filter(k => safePlatforms[k] && typeof safePlatforms[k] === 'object' && !Array.isArray(safePlatforms[k]));
+              const activeKey = platformKeys.includes(activePlatformTab) ? activePlatformTab : platformKeys[0];
+              const activeData = safePlatforms[activeKey];
 
-                <div className="flex space-x-2 border-b border-slate-200 mb-6">
-                  {Object.keys(currentResult.platforms).map(p => (
-                    <button key={p} onClick={() => setActivePlatformTab(p)} className={`px-6 py-3 font-medium text-sm border-b-2 ${activePlatformTab === p ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>{p}</button>
-                  ))}
-                </div>
+              if (!activeData) {
+                return (
+                  <div className="max-w-6xl mx-auto px-4 py-16 text-center">
+                    <Icons.AlertCircle className="w-12 h-12 text-red-500 mx-auto mb-4" />
+                    <h2 className="text-2xl font-bold text-slate-900 mb-2">Error Parsing Result</h2>
+                    <p className="text-slate-600 mb-6">The AI returned an unexpected format. Please try generating again.</p>
+                    <button onClick={() => setActiveTab('generator')} className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">Go Back</button>
+                  </div>
+                );
+              }
 
-                {currentResult.platforms[activePlatformTab] && (
+              return (
+                <div className="max-w-6xl mx-auto px-4 py-8">
+                  <div className="flex justify-between items-center mb-6">
+                    <h1 className="text-3xl font-bold text-slate-900">Your Post Pack</h1>
+                    <button onClick={() => downloadTxt('PostSpark.txt', JSON.stringify(currentResult, null, 2))} className="px-4 py-2 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 flex items-center text-sm font-medium">
+                      <Icons.Download className="w-4 h-4 mr-2" /> Export .txt
+                    </button>
+                  </div>
+
+                  <div className="flex space-x-2 border-b border-slate-200 mb-6 overflow-x-auto">
+                    {platformKeys.map(p => (
+                      <button key={p} onClick={() => setActivePlatformTab(p)} className={`px-6 py-3 font-medium text-sm border-b-2 whitespace-nowrap ${activeKey === p ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>{p}</button>
+                    ))}
+                  </div>
+
                   <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
                     <div className="lg:col-span-2 space-y-6">
                       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
                         <h3 className="text-lg font-bold flex items-center mb-4"><Icons.LayoutTemplate className="w-5 h-5 mr-2 text-blue-500" /> Captions</h3>
                         <div className="space-y-4">
-                          {currentResult.platforms[activePlatformTab].captions?.map((cap, i) => (
+                          {Array.isArray(activeData.captions) && activeData.captions.map((cap, i) => (
                             <div key={i} className="p-4 bg-slate-50 rounded-xl border border-slate-100 relative group">
-                              <p className="text-sm text-slate-800 whitespace-pre-wrap">{cap}</p>
-                              <button onClick={() => copyToClipboard(cap)} className="absolute top-2 right-2 p-2 bg-white rounded shadow-sm opacity-0 group-hover:opacity-100 transition"><Icons.Copy className="w-4 h-4 text-slate-500" /></button>
+                              <p className="text-sm text-slate-800 whitespace-pre-wrap">{typeof cap === 'string' ? cap : JSON.stringify(cap)}</p>
+                              <button onClick={() => copyToClipboard(typeof cap === 'string' ? cap : JSON.stringify(cap))} className="absolute top-2 right-2 p-2 bg-white rounded shadow-sm opacity-0 group-hover:opacity-100 transition"><Icons.Copy className="w-4 h-4 text-slate-500" /></button>
                             </div>
                           ))}
                         </div>
                       </div>
                       
-                      {(currentResult.platforms[activePlatformTab].scripts?.reel || currentResult.platforms[activePlatformTab].scripts?.carousel) && (
+                      {(activeData.scripts?.reel || activeData.scripts?.carousel) && (
                         <div className="bg-gradient-to-br from-indigo-50 to-blue-50 rounded-2xl border border-blue-100 p-6">
                           <h3 className="text-lg font-bold flex items-center mb-4 text-indigo-900"><Icons.Video className="w-5 h-5 mr-2" /> Scripts</h3>
-                          <div className="bg-white/60 p-4 rounded-xl mb-4">
-                            <h4 className="font-bold text-sm mb-1">Reel / Video</h4>
-                            <p className="text-sm whitespace-pre-wrap">{currentResult.platforms[activePlatformTab].scripts.reel}</p>
-                          </div>
-                          <div className="bg-white/60 p-4 rounded-xl">
-                            <h4 className="font-bold text-sm mb-1">Carousel</h4>
-                            <p className="text-sm whitespace-pre-wrap">{currentResult.platforms[activePlatformTab].scripts.carousel}</p>
-                          </div>
+                          {activeData.scripts.reel && (
+                            <div className="bg-white/60 p-4 rounded-xl mb-4">
+                              <h4 className="font-bold text-sm mb-1">Reel / Video</h4>
+                              <p className="text-sm whitespace-pre-wrap">{typeof activeData.scripts.reel === 'string' ? activeData.scripts.reel : JSON.stringify(activeData.scripts.reel)}</p>
+                            </div>
+                          )}
+                          {activeData.scripts.carousel && (
+                            <div className="bg-white/60 p-4 rounded-xl">
+                              <h4 className="font-bold text-sm mb-1">Carousel</h4>
+                              <p className="text-sm whitespace-pre-wrap">{typeof activeData.scripts.carousel === 'string' ? activeData.scripts.carousel : JSON.stringify(activeData.scripts.carousel)}</p>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -446,21 +490,21 @@
                     <div className="space-y-6">
                       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
                         <h3 className="text-lg font-bold flex items-center mb-4"><Icons.Hash className="w-5 h-5 mr-2 text-blue-500" /> Hashtags</h3>
-                        <p className="text-sm bg-slate-50 p-3 rounded-lg border border-slate-100 break-words mb-4">{currentResult.platforms[activePlatformTab].first_comment}</p>
+                        <p className="text-sm bg-slate-50 p-3 rounded-lg border border-slate-100 break-words mb-4">{typeof activeData.first_comment === 'string' ? activeData.first_comment : JSON.stringify(activeData.first_comment || '')}</p>
                       </div>
                       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
                         <h3 className="text-lg font-bold flex items-center mb-4"><Icons.Star className="w-5 h-5 mr-2 text-amber-500" /> Calls to Action</h3>
                         <ul className="space-y-2">
-                          {currentResult.platforms[activePlatformTab].ctas?.map((cta, i) => (
-                            <li key={i} className="text-sm text-slate-700 flex items-start">• {cta}</li>
+                          {Array.isArray(activeData.ctas) && activeData.ctas.map((cta, i) => (
+                            <li key={i} className="text-sm text-slate-700 flex items-start">• {typeof cta === 'string' ? cta : JSON.stringify(cta)}</li>
                           ))}
                         </ul>
                       </div>
                     </div>
                   </div>
-                )}
-              </div>
-            )}
+                </div>
+              );
+            })()}
 
             {/* BRAND KIT PAGE */}
             {activeTab === 'brand_kit' && (
@@ -489,7 +533,13 @@
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                     {history.map((item) => (
-                      <div key={item.id} className="bg-white rounded-xl border cursor-pointer hover:shadow-md transition" onClick={() => { setCurrentResult(item.result); setActivePlatformTab(item.platforms[0]); setActiveTab('results'); }}>
+                      <div key={item.id} className="bg-white rounded-xl border cursor-pointer hover:shadow-md transition" onClick={() => { 
+                        setCurrentResult(item.result); 
+                        const safePlatforms = item.result?.platforms || item.result || {};
+                        const platformKeys = Object.keys(safePlatforms).filter(k => typeof safePlatforms[k] === 'object' && !Array.isArray(safePlatforms[k]));
+                        setActivePlatformTab(platformKeys[0] || item.platforms[0]); 
+                        setActiveTab('results'); 
+                      }}>
                         {item.thumbnail && <img src={item.thumbnail} className="w-full h-40 object-cover rounded-t-xl opacity-90"/>}
                         <div className="p-4">
                           <p className="text-xs text-slate-500 mb-1">{item.date} • {item.niche}</p>
